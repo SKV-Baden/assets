@@ -1,1 +1,1 @@
-https://skv-baden.github.io/assets/
+https://skv-baden.github.io/assets/Bild.jpg
