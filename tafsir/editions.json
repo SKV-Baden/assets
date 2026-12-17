@@ -1,0 +1,37 @@
+[
+ {
+  "slug": "ar-tafsir-al-tabari",
+  "name": "تفسير الطبري",
+  "author_name": "محمد بن جرير الطبري",
+  "language_name": "arabic",
+  "source": "https://tafsir.net"
+ },
+ {
+  "slug": "ar-tafsir-ibn-kathir",
+  "name": "تفسير ابن كثير",
+  "author_name": "إسماعيل بن عمر بن كثير",
+  "language_name": "arabic",
+  "source": "https://tafsir.net"
+ },
+ {
+  "slug": "ar-tafsir-al-baghawi",
+  "name": "تفسير البغوي",
+  "author_name": "الحسين بن مسعود البغوي",
+  "language_name": "arabic",
+  "source": "https://tafsir.net"
+ },
+ {
+  "slug": "ar-tafsir-as-saadi",
+  "name": "تفسير السعدي",
+  "author_name": "عبد الرحمن بن ناصر السعدي",
+  "language_name": "arabic",
+  "source": "https://tafsir.net"
+ },
+ {
+  "slug": "ar-tafsir-muyassar",
+  "name": "التفسير الميسر",
+  "author_name": "مجمع الملك فهد",
+  "language_name": "arabic",
+  "source": "https://tafsir.net"
+ }
+]

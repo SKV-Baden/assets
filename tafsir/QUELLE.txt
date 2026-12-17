@@ -1,0 +1,8 @@
+Quelle: Tafsir Center for Quranic Studies (https://tafsir.net)
+Datensatz: https://huggingface.co/datasets/tafsircenter/tafsir-mcp-data (quran.db, geladen am 16.12.2026)
+Lizenz: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Änderungen: nach Suren in JSON-Dateien aufgeteilt, HTML-Zeichen entfernt, Leerzeichen bereinigt, Fussnoten nummeriert und ans Ende der jeweiligen Aya gestellt. Am Wortlaut wurde nichts geändert.
+
+Source: Tafsir Center for Quranic Studies (https://tafsir.net)
+License: CC BY 4.0
+Changes: split into one JSON file per surah, HTML removed, whitespace cleaned, footnotes numbered and moved to the end of each ayah. The wording is unchanged.
