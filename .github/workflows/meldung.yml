@@ -3,7 +3,7 @@ name: Meldung an alle
 on:
   push:
     branches: [main]
-    paths: [aktuell.json, fest.json]
+    paths: [fest.json]
   workflow_dispatch:
     inputs:
       text:
@@ -55,50 +55,77 @@ jobs:
                       return {}
                   raise
 
-          def bilder(d):
-              out = {}
-              s = d.get('s')
-              for k, e in (s.items() if isinstance(s, dict) else []):
-                  if isinstance(e, dict):
-                      out[k] = {(x, e[x]['f'], e[x].get('v', 0)) for x in ('h', 'q') if isinstance(e.get(x), dict) and e[x].get('f')}
-              return out
+          SATZ = {
+              'ramadan_heute': ['Ramadan beginnt heute · Ramadan Mubarak', 'Ramadan starts today · Ramadan Mubarak', 'Ramazan počinje danas · Ramazan mubarek', 'يبدأ رمضان اليوم · رمضان مبارك', 'Ramazan bugün başlıyor · Ramazan mübarek olsun', 'Oggi inizia il Ramadan · Ramadan Mubarak', 'Le Ramadan commence aujourd’hui · Ramadan Moubarak', 'Ramazani fillon sot · Ramazani i bekuar'],
+              'ramadan_morgen': ['Morgen beginnt Ramadan', 'Ramadan starts tomorrow', 'Ramazan počinje sutra', 'يبدأ رمضان غدًا', 'Ramazan yarın başlıyor', 'Domani inizia il Ramadan', 'Le Ramadan commence demain', 'Ramazani fillon nesër'],
+              'ramadan_am': ['Ramadan beginnt am {}', 'Ramadan starts on {}', 'Ramazan počinje {}', 'يبدأ رمضان في {}', 'Ramazan {} tarihinde başlıyor', 'Il Ramadan inizia il {}', 'Le Ramadan commence le {}', 'Ramazani fillon më {}'],
+              'eid_heute': ['Eid Mubarak', 'Eid Mubarak', 'Bajram mubarek', 'عيدكم مبارك', 'Bayramınız mübarek olsun', 'Eid Mubarak', 'Aïd Moubarak', 'Bajrami i bekuar'],
+              'eid_morgen': ['Morgen ist Eid', 'Eid is tomorrow', 'Sutra je Bajram', 'العيد غدًا', 'Yarın bayram', 'Domani è Eid', 'Demain, c’est l’Aïd', 'Nesër është Bajram'],
+              'eid_am': ['Eid ist am {}', 'Eid is on {}', 'Bajram je {}', 'العيد في {}', 'Bayram {} tarihinde', 'L’Eid è il {}', 'L’Aïd est le {}', 'Bajrami është më {}'],
+              'gebet': ['Eid-Gebet um {}', 'Eid prayer at {}', 'Bajram-namaz u {}', 'صلاة العيد الساعة {}', 'Bayram namazı saat {}', 'Preghiera dell’Eid alle {}', 'Prière de l’Aïd à {}', 'Namazi i Bajramit në orën {}'],
+              'live': ['Jetzt live', 'Live now', 'Uživo sada', 'بث مباشر الآن', 'Şimdi canlı yayında', 'Ora in diretta', 'En direct maintenant', 'Drejtpërdrejt tani'],
+              'iqama': ['Neue Iqama-Zeiten', 'New iqama times', 'Nova vremena ikameta', 'أوقات إقامة جديدة', 'Yeni kamet saatleri', 'Nuovi orari dell’iqama', 'Nouveaux horaires de l’iqama', 'Kohë të reja të ikametit'],
+          }
 
-          def neue_bilder(alt, neu):
-              a, n = bilder(alt), bilder(neu)
-              return [k for k in n if n[k] - a.get(k, set())]
+          def meldung(d):
+              n = d.get('notice') if isinstance(d, dict) else None
+              return n if isinstance(n, dict) and str(n.get('id', '')).strip() else {}
 
-          def hinweis(d):
-              n = d.get('notice')
-              return (str(n.get('id', '')), str(n.get('text', '')).strip()[:140]) if isinstance(n, dict) else ('', '')
+          def wann(art, tag, heute):
+              try:
+                  t = datetime.date.fromisoformat(str(tag))
+              except ValueError:
+                  return None
+              tage = (t - heute).days
+              if tage < 0:
+                  return None
+              fall = 'heute' if tage == 0 else 'morgen' if tage == 1 else 'am'
+              return [x.format(t.strftime('%d.%m.')) for x in SATZ[f'{art}_{fall}']]
 
-          def name(neu, k, i):
-              n = neu['s'][k].get('n')
-              return n.strip()[:80] if isinstance(n, str) and n.strip() else TITEL.get(k, [k] * 8)[i]
+          def saetze(d, n, heute):
+              art = str(n.get('art') or 'text')
+              if art == 'text':
+                  text = str(n.get('text', '')).strip()[:140]
+                  return [('SKV Baden', text)] * 8 if text else None
+              if art == 'bild':
+                  k, eigen = str(n.get('k', '')), str(n.get('n') or '').strip()[:80]
+                  if not k and not eigen:
+                      return None
+                  return [(NEU[i], eigen or TITEL.get(k, [k] * 8)[i]) for i in range(8)]
+              if art in ('live', 'iqama'):
+                  return [('SKV Baden', x) for x in SATZ[art]]
+              if art == 'ramadan':
+                  r = d.get('ramadan') or {}
+                  z = wann('ramadan', r.get('first'), heute) if r.get('on') is True else None
+                  return z and [('SKV Baden', x) for x in z]
+              if art == 'eid':
+                  e = d.get('eid') or {}
+                  z = wann('eid', e.get('day'), heute) if e.get('on') is True else None
+                  uhr = str(e.get('time') or '').strip()
+                  return z and [('SKV Baden', f'{x} · {SATZ["gebet"][i].format(uhr)}' if uhr else x) for i, x in enumerate(z)]
+              return None
 
-          def planen(alt, neu, fest_alt, fest_neu, nacht):
-              out = []
-              keys = neue_bilder(alt, neu)
-              if keys:
-                  kennung = f"bild-{neu.get('v', 0)}"
-                  for i, l in enumerate(SPRACHEN):
-                      out.append((f'neu-{l}', 'bild', kennung, NEU[i], ', '.join(name(neu, k, i) for k in keys), nacht))
-              a, n = hinweis(fest_alt), hinweis(fest_neu)
-              if n[0] and n[1] and n[0] != a[0]:
-                  for l in SPRACHEN:
-                      out.append((f'neu-{l}', 'text', f'text-{n[0]}', 'SKV Baden', n[1], False))
-              return out
+          def planen(alt, neu, jetzt):
+              a, n = meldung(alt), meldung(neu)
+              if not n or str(n['id']) == str(a.get('id', '')):
+                  return []
+              try:
+                  alter = jetzt.timestamp() - int(n['id']) / 1000
+              except ValueError:
+                  return []
+              if not -600 < alter < 1800:
+                  print('Die Meldung ist zu alt, sie wird nicht gesendet.')
+                  return []
+              z = saetze(neu, n, jetzt.date())
+              return [(f'neu-{l}', str(n.get('art') or 'text'), str(n['id']), *z[i]) for i, l in enumerate(SPRACHEN)] if z else []
 
-          def botschaft(thema, art, kennung, titel, text, leise):
-              aps = {'alert': {'title': titel, 'body': text}}
-              if leise:
-                  aps['interruption-level'] = 'passive'
-              else:
-                  aps['sound'] = 'default'
+          def botschaft(thema, art, kennung, titel, text):
+              aps = {'alert': {'title': titel, 'body': text}, 'sound': 'default'}
               return {'message': {
                   'topic': thema,
-                  'data': {'art': art, 'id': kennung, 'title': titel, 'body': text, 'leise': '1' if leise else '0'},
-                  'android': {'priority': 'HIGH', 'ttl': '86400s', 'collapse_key': art},
-                  'apns': {'headers': {'apns-priority': '5' if leise else '10', 'apns-collapse-id': kennung, 'apns-expiration': str(int(time.time()) + 86400)}, 'payload': {'aps': aps, 'art': art, 'id': kennung}},
+                  'data': {'art': art, 'id': kennung, 'title': titel, 'body': text},
+                  'android': {'priority': 'HIGH', 'ttl': '86400s'},
+                  'apns': {'headers': {'apns-priority': '10', 'apns-collapse-id': kennung, 'apns-expiration': str(int(time.time()) + 86400)}, 'payload': {'aps': aps, 'art': art, 'id': kennung}},
               }}
 
           def b64(b):
@@ -120,16 +147,14 @@ jobs:
           def main():
               if os.environ['EREIGNIS'] == 'workflow_dispatch':
                   text = os.environ.get('TESTTEXT', '').strip()[:140] or 'Test'
-                  plan = [(f'test-neu-{l}', 'text', f'test-{int(time.time())}', 'SKV Baden Test', text, False) for l in SPRACHEN]
+                  plan = [(f'test-neu-{l}', 'text', f'test-{int(time.time())}', 'SKV Baden Test', text) for l in SPRACHEN]
               else:
                   time.sleep(8)
-                  v, n = os.environ['VORHER'], os.environ['NACHHER']
-                  alt, fest_alt = lesen(v, 'aktuell.json'), lesen(v, 'fest.json')
-                  if alt is None or fest_alt is None:
+                  alt = lesen(os.environ['VORHER'], 'fest.json')
+                  if alt is None:
                       print('Kein frueherer Stand, es wird nichts gesendet.')
                       return
-                  stunde = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Vienna')).hour
-                  plan = planen(alt, lesen(n, 'aktuell.json') or {}, fest_alt, lesen(n, 'fest.json') or {}, stunde >= 22 or stunde < 8)
+                  plan = planen(alt, lesen(os.environ['NACHHER'], 'fest.json') or {}, datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Vienna')))
               if not plan:
                   print('Nichts Neues zu melden.')
                   return
