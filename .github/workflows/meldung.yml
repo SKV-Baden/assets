@@ -1,0 +1,160 @@
+name: Meldung an alle
+
+on:
+  push:
+    branches: [main]
+    paths: [aktuell.json, fest.json]
+  workflow_dispatch:
+    inputs:
+      text:
+        description: Text der Test-Meldung (geht nur an die Test-App)
+        required: true
+        default: Das ist ein Test
+
+permissions: {}
+
+concurrency:
+  group: meldung
+  cancel-in-progress: false
+
+jobs:
+  senden:
+    if: github.repository == 'SKV-Baden/assets'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Senden
+        env:
+          SCHLUESSEL: ${{ secrets.FCM_DIENSTKONTO }}
+          EREIGNIS: ${{ github.event_name }}
+          VORHER: ${{ github.event.before }}
+          NACHHER: ${{ github.sha }}
+          TESTTEXT: ${{ inputs.text }}
+        run: |
+          cat > senden.py <<'PY'
+          import base64, datetime, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, zoneinfo
+
+          SPRACHEN = ['de', 'en', 'bs', 'ar', 'tr', 'it', 'fr', 'sq']
+          NEU = ['Neu bei SKV Baden', 'New at SKV Baden', 'Novo u SKV Baden', 'جديد في SKV Baden', 'SKV Baden’de yeni', 'Novità da SKV Baden', 'Nouveau chez SKV Baden', 'Të reja te SKV Baden']
+          TITEL = {
+              'ramadan': ['Ramadan', 'Ramadan', 'Ramazan', 'رمضان', 'Ramazan', 'Ramadan', 'Ramadan', 'Ramazani'],
+              'aktuelles': ['Aktuelles', 'News', 'Aktuelno', 'المستجدات', 'Güncel', 'Attualità', 'Actualités', 'Të rejat'],
+              'veranstaltungen': ['Veranstaltungen', 'Events', 'Događaji', 'الفعاليات', 'Etkinlikler', 'Eventi', 'Événements', 'Aktivitete'],
+              'spenden': ['Spenden sammeln', 'Fundraising', 'Prikupljanje donacija', 'جمع التبرعات', 'Bağış Toplama', 'Raccolta fondi', 'Collecte de dons', 'Mbledhje dhurimesh'],
+          }
+
+          def lesen(stand, datei):
+              if not stand or not stand.strip('0'):
+                  return None
+              try:
+                  with urllib.request.urlopen(f'https://raw.githubusercontent.com/SKV-Baden/assets/{stand}/{datei}', timeout=30) as r:
+                      d = json.load(r)
+                      return d if isinstance(d, dict) else {}
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return {}
+                  raise
+
+          def bilder(d):
+              out = {}
+              s = d.get('s')
+              for k, e in (s.items() if isinstance(s, dict) else []):
+                  if isinstance(e, dict):
+                      out[k] = {(x, e[x]['f'], e[x].get('v', 0)) for x in ('h', 'q') if isinstance(e.get(x), dict) and e[x].get('f')}
+              return out
+
+          def neue_bilder(alt, neu):
+              a, n = bilder(alt), bilder(neu)
+              return [k for k in n if n[k] - a.get(k, set())]
+
+          def hinweis(d):
+              n = d.get('notice')
+              return (str(n.get('id', '')), str(n.get('text', '')).strip()[:140]) if isinstance(n, dict) else ('', '')
+
+          def name(neu, k, i):
+              n = neu['s'][k].get('n')
+              return n.strip()[:80] if isinstance(n, str) and n.strip() else TITEL.get(k, [k] * 8)[i]
+
+          def planen(alt, neu, fest_alt, fest_neu, nacht):
+              out = []
+              keys = neue_bilder(alt, neu)
+              if keys:
+                  kennung = f"bild-{neu.get('v', 0)}"
+                  for i, l in enumerate(SPRACHEN):
+                      out.append((f'neu-{l}', 'bild', kennung, NEU[i], ', '.join(name(neu, k, i) for k in keys), nacht))
+              a, n = hinweis(fest_alt), hinweis(fest_neu)
+              if n[0] and n[1] and n[0] != a[0]:
+                  for l in SPRACHEN:
+                      out.append((f'neu-{l}', 'text', f'text-{n[0]}', 'SKV Baden', n[1], False))
+              return out
+
+          def botschaft(thema, art, kennung, titel, text, leise):
+              aps = {'alert': {'title': titel, 'body': text}}
+              if leise:
+                  aps['interruption-level'] = 'passive'
+              else:
+                  aps['sound'] = 'default'
+              return {'message': {
+                  'topic': thema,
+                  'data': {'art': art, 'id': kennung, 'title': titel, 'body': text, 'leise': '1' if leise else '0'},
+                  'android': {'priority': 'HIGH', 'ttl': '86400s', 'collapse_key': art},
+                  'apns': {'headers': {'apns-priority': '5' if leise else '10', 'apns-collapse-id': kennung, 'apns-expiration': str(int(time.time()) + 86400)}, 'payload': {'aps': aps, 'art': art, 'id': kennung}},
+              }}
+
+          def b64(b):
+              return base64.urlsafe_b64encode(b).rstrip(b'=')
+
+          def anmelden(k):
+              jetzt = int(time.time())
+              kopf = b64(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode())
+              inhalt = b64(json.dumps({'iss': k['client_email'], 'scope': 'https://www.googleapis.com/auth/firebase.messaging', 'aud': 'https://oauth2.googleapis.com/token', 'iat': jetzt, 'exp': jetzt + 600}).encode())
+              with tempfile.NamedTemporaryFile('w') as f:
+                  f.write(k['private_key'])
+                  f.flush()
+                  sig = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', f.name], input=kopf + b'.' + inhalt, capture_output=True, check=True).stdout
+              jwt = (kopf + b'.' + inhalt + b'.' + b64(sig)).decode()
+              daten = urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': jwt}).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token', daten), timeout=30) as r:
+                  return json.load(r)['access_token']
+
+          def main():
+              if os.environ['EREIGNIS'] == 'workflow_dispatch':
+                  text = os.environ.get('TESTTEXT', '').strip()[:140] or 'Test'
+                  plan = [(f'test-neu-{l}', 'text', f'test-{int(time.time())}', 'SKV Baden Test', text, False) for l in SPRACHEN]
+              else:
+                  time.sleep(8)
+                  v, n = os.environ['VORHER'], os.environ['NACHHER']
+                  alt, fest_alt = lesen(v, 'aktuell.json'), lesen(v, 'fest.json')
+                  if alt is None or fest_alt is None:
+                      print('Kein frueherer Stand, es wird nichts gesendet.')
+                      return
+                  stunde = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Vienna')).hour
+                  plan = planen(alt, lesen(n, 'aktuell.json') or {}, fest_alt, lesen(n, 'fest.json') or {}, stunde >= 22 or stunde < 8)
+              if not plan:
+                  print('Nichts Neues zu melden.')
+                  return
+              roh = os.environ.get('SCHLUESSEL', '')
+              if not roh.strip():
+                  sys.exit('Das Geheimnis FCM_DIENSTKONTO fehlt.')
+              try:
+                  k = json.loads(roh)
+                  k['private_key'], k['client_email'], k['project_id']
+              except (ValueError, KeyError, TypeError):
+                  sys.exit('Das Geheimnis FCM_DIENSTKONTO ist unvollstaendig. Bitte den ganzen Text der Datei neu eintragen.')
+              token = anmelden(k)
+              fehler = 0
+              for p in plan:
+                  anfrage = urllib.request.Request(f"https://fcm.googleapis.com/v1/projects/{k['project_id']}/messages:send", json.dumps(botschaft(*p)).encode(), {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'})
+                  try:
+                      with urllib.request.urlopen(anfrage, timeout=30) as r:
+                          print(p[0], p[1], r.status)
+                  except urllib.error.HTTPError as e:
+                      fehler += 1
+                      print(p[0], p[1], 'Fehler', e.code)
+              if fehler:
+                  sys.exit(f'{fehler} Meldungen nicht gesendet.')
+
+          if __name__ == '__main__':
+              main()
+          PY
+          python3 senden.py
