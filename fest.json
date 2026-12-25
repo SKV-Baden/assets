@@ -1,1 +1,1 @@
-{"ramadan":{"on":false,"first":"2026-12-24","tarawih":"20:00","night":{"on":false,"time":"00:00","nights":"last10"}},"eid":{"on":false,"day":"2026-12-25","time":"7:00","text":"test"},"v":1,"notice":{"id":"1798209815043","art":"eid"}}
+{"ramadan":{"on":true,"first":"2026-12-26","tarawih":"20:00","night":{"on":false,"time":"00:00","nights":"last10"}},"eid":{"on":false,"day":"2026-12-25","time":"7:00","text":"test"},"v":1,"notice":{"id":"1798222155777","art":"ramadan"},"t":1798222156241}
