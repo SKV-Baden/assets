@@ -119,13 +119,26 @@ jobs:
               z = saetze(neu, n, jetzt.date())
               return [(f'neu-{l}', str(n.get('art') or 'text'), str(n['id']), *z[i]) for i, l in enumerate(SPRACHEN)] if z else []
 
-          def botschaft(thema, art, kennung, titel, text):
+          GRENZE = 2000
+
+          def kurz(d):
+              return json.dumps(d, ensure_ascii=False, separators=(',', ':'))
+
+          def groesse(b):
+              m = b['message']
+              return len(kurz(m['data']).encode()) + len(kurz(m['apns']['payload']).encode())
+
+          def botschaft(thema, art, kennung, titel, text, sha='', fest=''):
+              b = _botschaft(thema, art, kennung, titel, text, {k: v for k, v in (('sha', sha), ('fest', fest)) if v})
+              return b if not fest or groesse(b) <= GRENZE else _botschaft(thema, art, kennung, titel, text, {'sha': sha} if sha else {})
+
+          def _botschaft(thema, art, kennung, titel, text, mehr):
               aps = {'alert': {'title': titel, 'body': text}, 'sound': 'default'}
               return {'message': {
                   'topic': thema,
-                  'data': {'art': art, 'id': kennung, 'title': titel, 'body': text},
+                  'data': {'art': art, 'id': kennung, 'title': titel, 'body': text, **mehr},
                   'android': {'priority': 'HIGH', 'ttl': '86400s'},
-                  'apns': {'headers': {'apns-priority': '10', 'apns-collapse-id': kennung, 'apns-expiration': str(int(time.time()) + 86400)}, 'payload': {'aps': aps, 'art': art, 'id': kennung}},
+                  'apns': {'headers': {'apns-priority': '10', 'apns-collapse-id': kennung, 'apns-expiration': str(int(time.time()) + 86400)}, 'payload': {'aps': aps, 'art': art, 'id': kennung, **mehr}},
               }}
 
           def b64(b):
@@ -154,7 +167,9 @@ jobs:
                   if alt is None:
                       print('Kein frueherer Stand, es wird nichts gesendet.')
                       return
-                  plan = planen(alt, lesen(os.environ['NACHHER'], 'fest.json') or {}, datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Vienna')))
+                  sha = os.environ['NACHHER']
+                  neu = lesen(sha, 'fest.json') or {}
+                  plan = [(*p, sha, kurz(neu)) for p in planen(alt, neu, datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Vienna')))]
               if not plan:
                   print('Nichts Neues zu melden.')
                   return
